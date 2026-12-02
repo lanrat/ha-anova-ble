@@ -43,6 +43,7 @@ def mock_bluetooth(enable_bluetooth: None) -> None:
 def platforms() -> list[Platform]:
     """Return the platforms to set up."""
     return [
+        Platform.BINARY_SENSOR,
         Platform.BUTTON,
         Platform.CLIMATE,
         Platform.NUMBER,

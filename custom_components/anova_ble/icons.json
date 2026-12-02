@@ -1,5 +1,13 @@
 {
   "entity": {
+    "binary_sensor": {
+      "low_water": {
+        "default": "mdi:water-check",
+        "state": {
+          "on": "mdi:water-alert"
+        }
+      }
+    },
     "button": {
       "clear_alarm": {
         "default": "mdi:alarm-off"

@@ -34,6 +34,7 @@ Home Assistant discovers the cooker when it is plugged in and in range of a Blue
 
 - **Climate**: starts and stops cooking, sets the target temperature, and shows the water temperature, in the unit the cooker is set to. The cooker accepts 0.0–99.5 °C or 32.0–211.8 °F.
 - **Status** sensor: cooking, stopped, low water, power loss, heater error, or changed on the cooker.
+- **Low water** binary sensor: on while the cooker shows the low water alarm.
 - **Timer remaining** sensor, **Timer** switch (start/pause), and **Timer duration** number. The timer only runs while cooking.
 - **Clear alarm** button.
 - **Temperature unit** select (configuration).

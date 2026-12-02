@@ -26,6 +26,11 @@
     }
   },
   "entity": {
+    "binary_sensor": {
+      "low_water": {
+        "name": "Low water"
+      }
+    },
     "button": {
       "clear_alarm": {
         "name": "Clear alarm"
