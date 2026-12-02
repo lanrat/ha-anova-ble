@@ -17,6 +17,7 @@ def make_service_info(
     name: str,
     address: str,
     service_uuids: list[str] | None = None,
+    connectable: bool = True,
 ) -> BluetoothServiceInfoBleak:
     """Return Bluetooth discovery info for a device."""
     service_uuids = service_uuids or []
@@ -33,7 +34,7 @@ def make_service_info(
             local_name=name, service_uuids=service_uuids
         ),
         time=time.monotonic(),
-        connectable=True,
+        connectable=connectable,
         tx_power=-127,
     )
 

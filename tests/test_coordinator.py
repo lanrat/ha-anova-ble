@@ -20,7 +20,7 @@ from custom_components.anova_ble.coordinator import (
     UpdateFailedUnreachable,
 )
 
-from . import ANOVA_DISCOVERY_INFO
+from . import ANOVA_DISCOVERY_INFO, make_service_info
 from .conftest import RUNNING_STATE
 
 ENTITY_ID = "climate.anova"
@@ -167,7 +167,10 @@ async def test_not_in_range_skips_connecting(
     assert hass.states.get(ENTITY_ID).state == STATE_UNAVAILABLE
     assert mock_anova.async_get_state.await_count == 1
     # Home Assistant 2027.1+ logs UpdateFailedUnreachable at info, not error.
-    assert isinstance(frozen_entry.runtime_data.last_exception, UpdateFailedUnreachable)
+    # Before that it is an alias of UpdateFailed, so also check the reason.
+    last_exception = frozen_entry.runtime_data.last_exception
+    assert isinstance(last_exception, UpdateFailedUnreachable)
+    assert last_exception.translation_key == "device_not_in_range"
     assert "not in range" in caplog.text
 
 
@@ -233,6 +236,35 @@ async def test_advertisement_recovery_is_limited(
 
     mock_anova.async_get_state.side_effect = None
     await _advance(hass, freezer, IDLE_SECONDS)
+    assert hass.states.get(ENTITY_ID).state == STATE_OFF
+
+
+async def test_non_connectable_advertisement_does_not_poll(
+    hass: HomeAssistant,
+    freezer: FrozenDateTimeFactory,
+    frozen_entry: MockConfigEntry,
+    mock_address_present: MagicMock,
+    mock_register_advertisement_callback: MagicMock,
+) -> None:
+    """Test a scanner that cannot connect does not trigger recovery reads."""
+    mock_address_present.return_value = False
+    await _advance(hass, freezer, IDLE_SECONDS)
+    assert hass.states.get(ENTITY_ID).state == STATE_UNAVAILABLE
+    checks = mock_address_present.call_count
+
+    non_connectable = make_service_info(
+        ANOVA_DISCOVERY_INFO.name, ANOVA_DISCOVERY_INFO.address, connectable=False
+    )
+    for _ in range(MAX_RECOVERY_ATTEMPTS + 2):
+        mock_register_advertisement_callback.call_args.args[1](non_connectable)
+        # Past the refresh debouncer's cooldown.
+        await _advance(hass, freezer, 11)
+    assert mock_address_present.call_count == checks
+
+    # A scanner that can connect still triggers a read.
+    mock_address_present.return_value = True
+    _advertise(mock_register_advertisement_callback)
+    await hass.async_block_till_done()
     assert hass.states.get(ENTITY_ID).state == STATE_OFF
 
 

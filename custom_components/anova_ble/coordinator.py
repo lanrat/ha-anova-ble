@@ -113,8 +113,11 @@ class AnovaBLECoordinator(DataUpdateCoordinator[AnovaState]):
     def _async_handle_advertisement(
         self, service_info: bluetooth.BluetoothServiceInfoBleak
     ) -> None:
+        # A scanner that cannot connect also reports advertisements; a read
+        # then would only find the cooker out of range again, uncounted.
         if (
-            self.last_update_success
+            not service_info.connectable
+            or self.last_update_success
             or self._recovering
             or self._failed_reads > MAX_RECOVERY_ATTEMPTS
         ):
