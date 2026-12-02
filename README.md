@@ -58,3 +58,7 @@ While cooking, the integration keeps the connection open and reads the cooker ev
 ## Removal
 
 Remove the integration from **Settings > Devices & services**, then remove it in HACS.
+
+## License
+
+Apache License 2.0. See [LICENSE](LICENSE).
