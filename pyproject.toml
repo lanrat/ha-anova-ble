@@ -1,0 +1,36 @@
+[project]
+name = "ha-anova-ble"
+version = "0.1.0"
+requires-python = ">=3.14.2"
+
+[dependency-groups]
+dev = [
+  "homeassistant==2026.11.3",
+  "pytest-homeassistant[bluetooth]==2026.11.3",
+  "pyanova-ble==0.2.0",
+  "ruff",
+]
+
+[tool.uv]
+package = false
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+# Let Home Assistant install its httpx alias before respx is imported.
+addopts = "-p no:respx"
+pythonpath = ["."]
+testpaths = ["tests"]
+
+[tool.ruff]
+target-version = "py314"
+
+[tool.ruff.lint]
+select = ["B", "E4", "E7", "E9", "F", "I", "RUF", "UP"]
+# Home Assistant entities declare _attr_* lists as class attributes.
+ignore = ["RUF012"]
+
+[tool.ruff.lint.isort]
+force-sort-within-sections = true
+known-first-party = ["custom_components", "tests"]
+combine-as-imports = true

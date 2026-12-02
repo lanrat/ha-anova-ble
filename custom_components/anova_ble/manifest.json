@@ -1,0 +1,34 @@
+{
+  "domain": "anova_ble",
+  "name": "Anova Precision Cooker (Bluetooth)",
+  "bluetooth": [
+    {
+      "connectable": true,
+      "local_name": "Anova*"
+    }
+  ],
+  "categories": [
+    "appliances_cleaning.cooking"
+  ],
+  "codeowners": [
+    "@lanrat"
+  ],
+  "config_flow": true,
+  "connectivity": [
+    "bluetooth"
+  ],
+  "dependencies": [
+    "bluetooth_adapters"
+  ],
+  "documentation": "https://github.com/lanrat/ha-anova-ble",
+  "integration_type": "device",
+  "iot_class": "local_polling",
+  "issue_tracker": "https://github.com/lanrat/ha-anova-ble/issues",
+  "loggers": [
+    "pyanova_ble"
+  ],
+  "requirements": [
+    "pyanova-ble==0.2.0"
+  ],
+  "version": "0.1.0"
+}
