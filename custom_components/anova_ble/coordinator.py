@@ -7,7 +7,8 @@ from typing import override
 from homeassistant.components import bluetooth
 from homeassistant.components.bluetooth.match import ADDRESS, BluetoothCallbackMatcher
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.core import HomeAssistant, callback
+from homeassistant.const import EVENT_HOMEASSISTANT_STOP
+from homeassistant.core import CALLBACK_TYPE, Event, HomeAssistant, callback
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 from pyanova_ble import AnovaBLE, AnovaBLEError, AnovaDeviceInfo, AnovaState
 
@@ -19,6 +20,15 @@ from .const import (
 )
 
 _LOGGER = logging.getLogger(__name__)
+
+try:
+    from homeassistant.helpers.update_coordinator import UpdateFailedUnreachable
+except ImportError:  # Home Assistant 2026.12 and older; logs at error, not info
+    UpdateFailedUnreachable = UpdateFailed
+
+# Reads to try on advertisements after a failure, before waiting for the
+# next scheduled poll; the cooker can advertise without answering.
+MAX_RECOVERY_ATTEMPTS = 3
 
 type AnovaBLEConfigEntry = ConfigEntry[AnovaBLECoordinator]
 
@@ -48,6 +58,8 @@ class AnovaBLECoordinator(DataUpdateCoordinator[AnovaState]):
         self.client = client
         self.timer_minutes = DEFAULT_TIMER_MINUTES
         self._recovering = False
+        self._failed_reads = 0
+        self._unsub_stop: CALLBACK_TYPE | None = None
 
     @callback
     def async_start(self) -> None:
@@ -67,6 +79,27 @@ class AnovaBLECoordinator(DataUpdateCoordinator[AnovaState]):
                 self.hass, self._async_handle_advertisement, self.client.address
             )
         )
+        self.config_entry.async_on_unload(
+            bluetooth.async_track_unavailable(
+                self.hass, self._async_handle_unavailable, self.client.address
+            )
+        )
+        # Config entries are not unloaded when Home Assistant stops.
+        self._unsub_stop = self.hass.bus.async_listen_once(
+            EVENT_HOMEASSISTANT_STOP, self._async_handle_stop
+        )
+        self.config_entry.async_on_unload(self._async_remove_stop_listener)
+
+    @callback
+    def _async_remove_stop_listener(self) -> None:
+        if self._unsub_stop is not None:
+            self._unsub_stop()
+            self._unsub_stop = None
+
+    async def _async_handle_stop(self, event: Event) -> None:
+        # A one-time listener is already removed once it fires.
+        self._unsub_stop = None
+        await self.async_shutdown()
 
     @callback
     def _async_handle_bluetooth_event(
@@ -80,10 +113,21 @@ class AnovaBLECoordinator(DataUpdateCoordinator[AnovaState]):
     def _async_handle_advertisement(
         self, service_info: bluetooth.BluetoothServiceInfoBleak
     ) -> None:
-        if self.last_update_success or self._recovering:
+        if (
+            self.last_update_success
+            or self._recovering
+            or self._failed_reads > MAX_RECOVERY_ATTEMPTS
+        ):
             return
         self._recovering = True
         self.hass.async_create_task(self._async_recover(), eager_start=False)
+
+    @callback
+    def _async_handle_unavailable(
+        self, service_info: bluetooth.BluetoothServiceInfoBleak
+    ) -> None:
+        # Out of range ends the outage: retry a returning cooker right away.
+        self._failed_reads = 0
 
     async def _async_recover(self) -> None:
         try:
@@ -107,7 +151,7 @@ class AnovaBLECoordinator(DataUpdateCoordinator[AnovaState]):
             self.hass, self.client.address, connectable=True
         ):
             self.update_interval = IDLE_UPDATE_INTERVAL
-            raise UpdateFailed(
+            raise UpdateFailedUnreachable(
                 translation_domain=DOMAIN,
                 translation_key="device_not_in_range",
                 translation_placeholders={"address": self.client.address},
@@ -115,11 +159,13 @@ class AnovaBLECoordinator(DataUpdateCoordinator[AnovaState]):
         try:
             state = await self.client.async_get_state()
         except AnovaBLEError as err:
+            self._failed_reads += 1
             self.update_interval = IDLE_UPDATE_INTERVAL
             raise UpdateFailed(
                 translation_domain=DOMAIN,
                 translation_key="communication_error",
             ) from err
+        self._failed_reads = 0
         if state.running:
             self.update_interval = RUNNING_UPDATE_INTERVAL
         else:

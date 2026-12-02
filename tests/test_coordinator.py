@@ -15,6 +15,10 @@ from custom_components.anova_ble.const import (
     IDLE_UPDATE_INTERVAL,
     RUNNING_UPDATE_INTERVAL,
 )
+from custom_components.anova_ble.coordinator import (
+    MAX_RECOVERY_ATTEMPTS,
+    UpdateFailedUnreachable,
+)
 
 from . import ANOVA_DISCOVERY_INFO
 from .conftest import RUNNING_STATE
@@ -53,6 +57,15 @@ def mock_register_advertisement_callback() -> Generator[MagicMock]:
 
 
 @pytest.fixture
+def mock_track_unavailable() -> Generator[MagicMock]:
+    """Capture the callback for when the cooker is no longer seen."""
+    with patch(
+        "custom_components.anova_ble.coordinator.bluetooth.async_track_unavailable"
+    ) as mock:
+        yield mock
+
+
+@pytest.fixture
 async def frozen_entry(
     freezer: FrozenDateTimeFactory,
     hass: HomeAssistant,
@@ -61,6 +74,7 @@ async def frozen_entry(
     mock_address_present: MagicMock,
     mock_register_callback: MagicMock,
     mock_register_advertisement_callback: MagicMock,
+    mock_track_unavailable: MagicMock,
 ) -> MockConfigEntry:
     """Set up the integration after freezing time, so polls can be stepped."""
     mock_config_entry.add_to_hass(hass)
@@ -145,12 +159,16 @@ async def test_not_in_range_skips_connecting(
     frozen_entry: MockConfigEntry,
     mock_anova: MagicMock,
     mock_address_present: MagicMock,
+    caplog: pytest.LogCaptureFixture,
 ) -> None:
     """Test no connection is tried while the cooker is not advertising."""
     mock_address_present.return_value = False
     await _advance(hass, freezer, IDLE_SECONDS)
     assert hass.states.get(ENTITY_ID).state == STATE_UNAVAILABLE
     assert mock_anova.async_get_state.await_count == 1
+    # Home Assistant 2027.1+ logs UpdateFailedUnreachable at info, not error.
+    assert isinstance(frozen_entry.runtime_data.last_exception, UpdateFailedUnreachable)
+    assert "not in range" in caplog.text
 
 
 async def test_connected_skips_range_check(
@@ -185,6 +203,36 @@ async def test_advertisement_after_failure_polls(
     _advertise(mock_register_advertisement_callback)
     await hass.async_block_till_done()
     assert mock_anova.async_get_state.await_count == 3
+    assert hass.states.get(ENTITY_ID).state == STATE_OFF
+
+
+async def test_advertisement_recovery_is_limited(
+    hass: HomeAssistant,
+    freezer: FrozenDateTimeFactory,
+    frozen_entry: MockConfigEntry,
+    mock_anova: MagicMock,
+    mock_register_advertisement_callback: MagicMock,
+    mock_track_unavailable: MagicMock,
+) -> None:
+    """Test a cooker that advertises but does not answer is left to idle polls."""
+    mock_anova.async_get_state.side_effect = AnovaBLEError("boom")
+    await _advance(hass, freezer, IDLE_SECONDS)
+    assert mock_anova.async_get_state.await_count == 2
+
+    for _ in range(MAX_RECOVERY_ATTEMPTS + 2):
+        _advertise(mock_register_advertisement_callback)
+        # Past the refresh debouncer's cooldown.
+        await _advance(hass, freezer, 11)
+    assert mock_anova.async_get_state.await_count == 2 + MAX_RECOVERY_ATTEMPTS
+
+    # Once the cooker has left range, it is retried again when it returns.
+    mock_track_unavailable.call_args.args[1](ANOVA_DISCOVERY_INFO)
+    _advertise(mock_register_advertisement_callback)
+    await _advance(hass, freezer, 11)
+    assert mock_anova.async_get_state.await_count == 3 + MAX_RECOVERY_ATTEMPTS
+
+    mock_anova.async_get_state.side_effect = None
+    await _advance(hass, freezer, IDLE_SECONDS)
     assert hass.states.get(ENTITY_ID).state == STATE_OFF
 
 
